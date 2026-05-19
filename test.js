@@ -30,6 +30,7 @@ test('main', async t => {
 			&& typeof x.memory === 'number'
 			&& (typeof x.uid === 'number' || x.uid === undefined)
 			&& typeof x.path === 'string'
+			&& typeof x.args === 'string'
 			&& (x.startTime instanceof Date || x.startTime === undefined)));
 
 		// Verify Date objects are valid (not Invalid Date)
@@ -68,6 +69,7 @@ test('custom binary', async t => {
 
 	if (!isWindows) {
 		t.is(record.cmd, `${nodeBinaryName} ${arguments_.join(' ')}`);
+		t.is(record.args, arguments_.join(' '));
 		t.is(record.uid, process.getuid());
 		// Path can be empty (relative command) or absolute (CI environments)
 		t.true(typeof record.path === 'string', 'Path should be a string');
@@ -138,6 +140,8 @@ test('large command line', async t => {
 		t.truthy(record, 'Should find process with large command line');
 		if (record) {
 			t.true(record.cmd.length > 9000, 'Should capture long command line');
+			t.true(record.args.length > 9000, 'Should capture long arguments');
+			t.false(record.args.startsWith(nodeBinaryName), 'Arguments should not include the executable name');
 		}
 	} finally {
 		sleepForever.kill(9);
@@ -166,6 +170,29 @@ test('quoted paths and name selection', async t => {
 		if (process_.path !== process_.comm) {
 			t.not(process_.name, process_.comm, `Process ${process_.pid} name should be derived from path, not truncated comm`);
 		}
+	}
+});
+
+test('arguments without executable path', async t => {
+	if (isWindows) {
+		t.pass('Arguments test skipped on Windows');
+		return;
+	}
+
+	const arguments_ = ['./fixtures/sleep-forever.js', '--flag=value', 'argument with spaces'];
+	const sleepForever = childProcess.spawn(nodeBinaryName, arguments_);
+
+	try {
+		const list = await psList();
+		const record = list.find(process_ => process_.pid === sleepForever.pid);
+		t.truthy(record, 'Should find process with arguments');
+		if (record) {
+			t.is(record.cmd, `${nodeBinaryName} ${arguments_.join(' ')}`);
+			t.is(record.args, arguments_.join(' '));
+		}
+	} finally {
+		sleepForever.kill(9);
+		await once(sleepForever, 'exit');
 	}
 });
 
